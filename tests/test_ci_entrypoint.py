@@ -2,11 +2,14 @@
 
 import json
 import os
+import runpy
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -31,37 +34,48 @@ class CiEntrypointTests(unittest.TestCase):
                 self.assertIn("unsupported", result.stderr.lower())
 
     def test_full_run_keeps_both_coverage_configurations(self):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory)
-            log = path / "calls"
-            coverage = path / "coverage"
-            coverage.write_text(
-                '#!/bin/sh\nprintf "%s:%s\\n" "${SAMPLE_APP:-0}" "$*" >> "$CALLS"\n'
-            )
-            coverage.chmod(0o755)
-            result = subprocess.run(
-                [str(ROOT / "runtests")],
-                cwd=ROOT,
-                env={
-                    **os.environ,
-                    "PATH": f"{path}:{os.environ['PATH']}",
-                    "CALLS": str(log),
-                    "SAMPLE_APP": "",
-                },
-                capture_output=True,
-                text=True,
-            )
-            self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(
-                log.read_text().splitlines(),
-                [
-                    "0:erase",
-                    "0:run runtests.py --parallel",
-                    "1:run runtests.py --parallel",
-                    "0:combine",
-                    "0:xml",
-                ],
-            )
+        with patch.dict(os.environ, {"SAMPLE_APP": ""}):
+            with patch.object(sys, "argv", ["runtests"]):
+                with patch("subprocess.run") as run:
+                    run.return_value.returncode = 0
+                    with self.assertRaises(SystemExit) as result:
+                        runpy.run_path(str(ROOT / "runtests"), run_name="__main__")
+        self.assertEqual(result.exception.code, 0)
+        self.assertEqual(
+            [" ".join(call.args[0]) for call in run.call_args_list],
+            [
+                "coverage erase",
+                "coverage run runtests.py --parallel",
+                "coverage run runtests.py --parallel",
+                "coverage combine",
+                "coverage xml",
+                f"{sys.executable} -m unittest discover -s tests -p test_ci_*.py",
+            ],
+        )
+        self.assertEqual(run.call_args_list[1].kwargs["env"]["SAMPLE_APP"], "")
+        self.assertEqual(run.call_args_list[2].kwargs["env"]["SAMPLE_APP"], "1")
+
+    def test_focused_ci_test_uses_entry_point(self):
+        with patch.object(sys, "argv", ["runtests", "tests/test_ci_installer.py"]):
+            with patch("subprocess.run") as run:
+                run.return_value.returncode = 0
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(str(ROOT / "runtests"), run_name="__main__")
+        self.assertEqual(result.exception.code, 0)
+        self.assertEqual(
+            " ".join(run.call_args.args[0]),
+            f"{sys.executable} -m unittest discover -s tests -p test_ci_installer.py",
+        )
+
+    def test_extra_test_failure_is_reported(self):
+        with patch.object(sys, "argv", ["runtests"]):
+            with patch("subprocess.run") as run:
+                run.side_effect = [
+                    subprocess.CompletedProcess([], 0),
+                ] * 5 + [subprocess.CompletedProcess([], 1)]
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(str(ROOT / "runtests"), run_name="__main__")
+        self.assertEqual(result.exception.code, 1)
 
     def test_full_run_stops_after_a_coverage_failure(self):
         with tempfile.TemporaryDirectory() as directory:
