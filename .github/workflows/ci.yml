@@ -92,9 +92,6 @@ jobs:
           DJANGO_VERSION: ${{ matrix.django-version }}
         run: ./install-ci-deps.sh
 
-      - name: CI entry point tests
-        run: python -m unittest discover -s tests -p 'test_ci_*.py'
-
       - name: QA Checks
         run: ./run-qa-checks
 

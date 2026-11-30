@@ -26,7 +26,15 @@ def main():
             result = subprocess.run(arguments, env=env)
             if result.returncode:
                 return result.returncode
-        return 0
+
+    ci_tests = ("tests/test_ci_entrypoint.py", "tests/test_ci_installer.py")
+    if len(sys.argv) == 1 or (len(sys.argv) == 2 and sys.argv[1] in ci_tests):
+        pattern = "test_ci_*.py"
+        if len(sys.argv) == 2:
+            pattern = os.path.basename(sys.argv[1])
+        return subprocess.run(
+            [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pattern]
+        ).returncode
 
     pattern = compile_test_label_pattern(
         module_roots=("django_x509.tests",),
