@@ -4,7 +4,17 @@ Changelog
 Version 1.5.0 [unreleased]
 --------------------------
 
-Work in progress.
+Features
+~~~~~~~~
+
+- Added a schema-driven editor for CA and certificate extensions `#98
+  <https://github.com/openwisp/django-x509/issues/98>`_
+
+  The ``extensions`` admin field now provides a visual editor for
+  supported built-in and custom OID extensions. CA and certificate
+  extensions are validated against separate JSON schemas, which can be
+  overridden with the ``DJANGO_X509_CA_EXTENSIONS_SCHEMA`` and
+  ``DJANGO_X509_CERT_EXTENSIONS_SCHEMA`` settings.
 
 Version 1.4.2 [2026-11-11]
 --------------------------

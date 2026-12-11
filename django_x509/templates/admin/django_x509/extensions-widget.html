@@ -1,0 +1,39 @@
+{% load i18n %}
+<div class="x509-ext-widget"
+     data-schema="{{ widget.schema_json }}"
+     data-config="{{ widget.data_config }}">
+  <div class="x509-ext-toolbar">
+    <div class="x509-ext-toolbar-text">
+      <span class="x509-ext-title">{% translate "x509 extensions" %}</span>
+      <p class="help x509-ext-hint">
+        {% translate "Add the x509 extensions to the certificate or CA." %}
+      </p>
+    </div>
+    <div class="x509-ext-actions">
+      <button type="button" class="x509-ext-button" data-role="add-builtin">
+        {% translate "Add built-in" %}
+      </button>
+      <button type="button" class="x509-ext-button x509-ext-button-primary" data-role="add-custom">
+        {% translate "Add custom" %}
+      </button>
+    </div>
+  </div>
+
+  <p class="help x509-ext-fallback" data-role="fallback" hidden></p>
+
+  <div class="x509-ext-list" data-role="list"></div>
+
+  <div class="x509-ext-empty" data-role="empty">
+    {% translate "No extensions configured." %}
+  </div>
+
+  <div class="x509-ext-errors" data-role="errors" hidden></div>
+
+  <details class="x509-ext-json" data-role="raw">
+    <summary>{% translate "Advanced: edit raw JSON" %}</summary>
+    <div class="x509-ext-json-body">
+      <textarea name="{{ widget.name }}" id="{{ widget.attrs.id }}"
+                rows="6" spellcheck="false">{{ widget.value }}</textarea>
+    </div>
+  </details>
+</div>

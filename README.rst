@@ -222,6 +222,12 @@ key (for a small set of built-in extensions) or the ``oid`` key (for
 custom private extensions). The two keys are mutually exclusive: an entry
 that includes both is rejected.
 
+When adding a certificate or CA from the Django admin, the ``extensions``
+field is rendered with a visual editor that lets you add built-in or
+custom OID extensions, mark them as critical and preview the generated
+ASN.1 value. The raw JSON field remains available under ``Advanced: edit
+raw JSON`` and is kept in sync with the visual editor.
+
 Built-in (``name``-based) extensions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -235,6 +241,25 @@ optional and defaults to ``false``. The supported names are
         {"name": "nsCertType", "value": "client", "critical": false},
         {"name": "extendedKeyUsage", "value": "clientAuth", "critical": true}
     ]
+
+``extendedKeyUsage`` and ``nsCertType`` values may also be provided as
+JSON arrays of strings. Legacy comma-separated values such as
+``"clientauth, serverauth"`` are normalized to their canonical form before
+validation. Certificate and CA objects use separate default schemas. For
+backward compatibility, both accept all ``nsCertType`` values (``client``,
+``server``, ``email``, ``objsign``, ``sslca``, ``emailca``, ``objca``);
+the CA schema lists the CA-oriented values first and the certificate
+schema lists the end-entity values first, so the admin editor defaults to
+the values that are appropriate for the object being edited.
+
+The default schemas can be replaced with the
+``DJANGO_X509_CA_EXTENSIONS_SCHEMA`` and
+``DJANGO_X509_CERT_EXTENSIONS_SCHEMA`` settings. The configured schemas
+are validated and used both by the admin widget and by model validation.
+Even with a custom schema, the backend still requires ``extensions`` to be
+a list of extension objects containing ``name`` or ``oid`` and a
+``value``, and it still rejects unsupported built-in names and reserved or
+duplicate OIDs.
 
 Custom (``oid``-based) extensions
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -342,6 +367,29 @@ Must be one of the following values:
 - ``sha256``
 - ``sha384``
 - ``sha512``
+
+``DJANGO_X509_CA_EXTENSIONS_SCHEMA``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+============ =======================================
+**type**:    ``dict``
+**default**: certificate authority extensions schema
+============ =======================================
+
+JSON schema used by the admin editor and backend validation for CA
+extensions. See the section above for the supported extension format.
+
+``DJANGO_X509_CERT_EXTENSIONS_SCHEMA``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+============ =============================
+**type**:    ``dict``
+**default**: certificate extensions schema
+============ =============================
+
+JSON schema used by the admin editor and backend validation for
+certificate extensions. See the section above for the supported extension
+format.
 
 ``DJANGO_X509_CA_BASIC_CONSTRAINTS_CRITICAL``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
