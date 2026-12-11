@@ -12,6 +12,9 @@ from django.utils.translation import ngettext
 
 from django_x509 import settings as app_settings
 
+from .schemas import get_ca_extensions_schema, get_cert_extensions_schema
+from .widgets import X509ExtensionsWidget
+
 
 class X509Form(forms.ModelForm):
     OPERATION_CHOICES = (
@@ -61,8 +64,16 @@ class BaseAdmin(ModelAdmin):
         css = {"all": ("django-x509/css/admin.css",)}
 
     def __init__(self, *args, **kwargs):
-        self.readonly_fields += ("created", "modified")
+        self.readonly_fields = tuple(self.readonly_fields) + ("created", "modified")
         super().__init__(*args, **kwargs)
+
+    def get_extensions_schema(self):
+        return {}
+
+    def formfield_for_dbfield(self, db_field, request, **kwargs):
+        if db_field.name == "extensions":
+            kwargs["widget"] = X509ExtensionsWidget(schema=self.get_extensions_schema())
+        return super().formfield_for_dbfield(db_field, request, **kwargs)
 
     def get_readonly_fields(self, request, obj=None):
         # edit
@@ -135,6 +146,9 @@ class AbstractCaAdmin(BaseAdmin):
 
     class Media:
         js = ("admin/js/jquery.init.js", "django-x509/js/x509-admin.js")
+
+    def get_extensions_schema(self):
+        return get_ca_extensions_schema()
 
     def get_urls(self):
         return [
@@ -230,6 +244,9 @@ class AbstractCertAdmin(BaseAdmin):
 
     class Media:
         js = ("admin/js/jquery.init.js", "django-x509/js/x509-admin.js")
+
+    def get_extensions_schema(self):
+        return get_cert_extensions_schema()
 
     def ca_url(self, obj):
         url = reverse(
