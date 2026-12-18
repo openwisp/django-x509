@@ -14,16 +14,12 @@ django-x509
     :alt: chat
 
 .. image:: https://badge.fury.io/py/django-x509.svg
-    :target: http://badge.fury.io/py/django-x509
+    :target: https://pypi.org/project/django-x509/
     :alt: Pypi Version
 
 .. image:: https://pepy.tech/badge/django-x509
     :target: https://pepy.tech/project/django-x509
     :alt: downloads
-
-.. image:: https://img.shields.io/badge/code%20style-black-000000.svg
-    :target: https://pypi.org/project/black/
-    :alt: code style: black
 
 ----
 
