@@ -3,12 +3,13 @@ import uuid
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 
+import jsonschema
 import swapper
 from cryptography import x509
 from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
-from cryptography.x509.oid import ExtendedKeyUsageOID, ExtensionOID, NameOID
+from cryptography.x509.oid import ExtensionOID, NameOID
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -20,6 +21,16 @@ from OpenSSL import crypto
 
 from .. import settings as app_settings
 from ..signals import x509_renewed
+from .extensions import (
+    EXTENDED_KEY_USAGE_OIDS,
+    MAX_CUSTOM_EXTENSION_PAYLOAD_LEN,
+    NS_CERT_TYPE_BITS,
+    RESERVED_EXTENSION_OIDS,
+    SUPPORTED_BUILTIN_NAMES,
+    canonicalize_extension_values,
+    get_extension_values,
+)
+from .schemas import get_ca_extensions_schema, get_cert_extensions_schema
 
 logger = logging.getLogger(__name__)
 
@@ -41,20 +52,6 @@ DIGEST_CHOICES = (
     ("sha256", "SHA256"),
     ("sha384", "SHA384"),
     ("sha512", "SHA512"),
-)
-
-MAX_CUSTOM_EXTENSION_PAYLOAD_LEN = 64 * 1024
-
-_RESERVED_EXTENSION_OIDS = frozenset(
-    {
-        "2.16.840.1.113730.1.1",
-        "2.16.840.1.113730.1.13",
-        *[
-            value.dotted_string
-            for value in ExtensionOID.__dict__.values()
-            if isinstance(value, x509.ObjectIdentifier)
-        ],
-    }
 )
 
 
@@ -200,19 +197,21 @@ class BaseX509(models.Model):
     def __str__(self):
         return self.name
 
-    def clean_fields(self, *args, **kwargs):
+    def clean_fields(self, exclude=None):
         # importing existing certificate
         # must be done here in order to validate imported fields
         # and fill private and public key before validation fails
         if self._state.adding and self.certificate and self.private_key:
             self._validate_pem()
             self._import()
-        super().clean_fields(*args, **kwargs)
+        super().clean_fields(exclude=exclude)
+        if not exclude or "extensions" not in exclude:
+            self._normalize_extensions()
+            self._validate_extensions()
 
     def clean(self):
         if self.serial_number:
             self._validate_serial_number()
-        self._verify_extension_format()
         # when importing, both public and private must be present
         if (self.certificate and not self.private_key) or (
             self.private_key and not self.certificate
@@ -581,50 +580,175 @@ class BaseX509(models.Model):
                 _("Cryptographic signature verification failed: CA does not match.")
             )
 
-    def _verify_extension_format(self):
-        """
-        (internal use only)
-        verifies the format of ``self.extension`` is correct
-        """
-        msg = _("Extension format invalid")
-        reserved_oids = self._get_reserved_extension_oids()
-        seen_custom_oids = set()
+    def _get_extensions_schema(self):
+        if hasattr(self, "ca_id"):
+            return get_cert_extensions_schema()
+        return get_ca_extensions_schema()
+
+    def _normalize_extensions(self):
+        if self.extensions is None:
+            self.extensions = []
+            return
         if not isinstance(self.extensions, list):
-            raise ValidationError(msg)
+            return
+        normalized = []
         for ext in self.extensions:
             if not isinstance(ext, dict):
+                normalized.append(ext)
+                continue
+            new_ext = ext.copy()
+            name = new_ext.get("name")
+            value = new_ext.get("value")
+            if (
+                isinstance(name, str)
+                and name in SUPPORTED_BUILTIN_NAMES
+                and isinstance(value, (str, list, tuple))
+            ):
+                new_ext["value"] = canonicalize_extension_values(name, value)
+            normalized.append(new_ext)
+        self.extensions = normalized
+
+    def _validate_extensions(self):
+        try:
+            self._validate_backend_invariants(self.extensions)
+            self._validate_with_schema(self.extensions)
+        except ValidationError as error:
+            raise ValidationError({"extensions": error.messages}) from error
+
+    def _validate_backend_invariants(self, extensions):
+        """
+        Validate extension invariants that cannot be delegated to the schema,
+        since they must hold also when a custom schema is configured.
+        """
+        msg = _("Extension format invalid")
+        if not isinstance(extensions, list):
+            raise ValidationError(msg)
+        seen_names = set()
+        seen_oids = set()
+        for index, ext in enumerate(extensions):
+            path = f"[{index}]"
+            if not isinstance(ext, dict):
                 raise ValidationError(msg)
-            has_identifier = "name" in ext or "oid" in ext
-            if not has_identifier:
+            has_name = "name" in ext
+            has_oid = "oid" in ext
+            if not has_name and not has_oid:
                 raise ValidationError(msg)
-            if "name" in ext and "oid" in ext:
-                raise ValidationError(
-                    _("Extension identifier cannot include both 'name' and 'oid'")
+            if has_name and has_oid:
+                self._raise_extensions_validation_error(
+                    path,
+                    _("Extension identifier cannot include both 'name' and 'oid'"),
                 )
-            if "oid" in ext:
-                if "value" not in ext:
-                    raise ValidationError(msg)
-                try:
-                    oid = x509.ObjectIdentifier(ext["oid"]).dotted_string
-                except (ValueError, TypeError):
-                    raise ValidationError(_("Invalid OID format: %s") % ext["oid"])
-                if oid in reserved_oids:
-                    raise ValidationError(
-                        _("Reserved extension OID is not allowed: %s") % oid
+            if "value" not in ext:
+                raise ValidationError(msg)
+            if "critical" in ext and not isinstance(ext["critical"], bool):
+                raise ValidationError(msg)
+            if has_oid:
+                self._parse_custom_extension(ext, seen_oids)
+                continue
+            name = ext.get("name")
+            if not isinstance(name, str) or name not in SUPPORTED_BUILTIN_NAMES:
+                raise ValidationError(_("Unsupported extension: %s") % name)
+            if name in seen_names:
+                self._raise_extensions_validation_error(
+                    path,
+                    _("Duplicate extension is not allowed: %s") % name,
+                )
+            seen_names.add(name)
+            value = ext.get("value")
+            if name == "nsComment":
+                self._encode_ns_comment(value)
+            elif name == "extendedKeyUsage":
+                values = get_extension_values(value)
+                if not values:
+                    self._raise_extensions_validation_error(
+                        path,
+                        _(
+                            "extendedKeyUsage extension requires at least "
+                            "one valid value."
+                        ),
                     )
-                if oid in seen_custom_oids:
-                    raise ValidationError(
-                        _("Duplicate extension OID is not allowed: %s") % oid
+                for item in values:
+                    if item.lower() not in EXTENDED_KEY_USAGE_OIDS:
+                        self._raise_extensions_validation_error(
+                            path,
+                            _("Unsupported extendedKeyUsage value: %s") % item,
+                        )
+            elif name == "nsCertType":
+                values = get_extension_values(value)
+                if not values:
+                    self._raise_extensions_validation_error(
+                        path,
+                        _("nsCertType extension requires at least one valid type."),
                     )
-                seen_custom_oids.add(oid)
-                if "critical" in ext and not isinstance(ext.get("critical"), bool):
-                    raise ValidationError(msg)
-                self._parse_custom_extension_value(ext["value"])
+                for item in values:
+                    if item.lower() not in NS_CERT_TYPE_BITS:
+                        self._raise_extensions_validation_error(
+                            path,
+                            _("Unsupported nsCertType value: %s") % item,
+                        )
+
+    def _validate_with_schema(self, extensions):
+        schema = self._get_extensions_schema()
+        validator_cls = jsonschema.validators.validator_for(schema)
+        errors = list(validator_cls(schema).iter_errors(extensions))
+        if not errors:
+            return
+        error = jsonschema.exceptions.best_match(errors)
+        while error.context:
+            nested_error = jsonschema.exceptions.best_match(error.context)
+            if nested_error is error:
+                break
+            error = nested_error
+        raise ValidationError(self._format_extensions_error(error))
+
+    def _format_extensions_error(self, error):
+        path = "$"
+        for segment in error.absolute_path:
+            if isinstance(segment, int):
+                path += f"[{segment}]"
             else:
-                if "value" not in ext:
-                    raise ValidationError(msg)
-                if "critical" in ext and not isinstance(ext["critical"], bool):
-                    raise ValidationError(msg)
+                path += f".{segment}"
+        return _("Extensions data at %(path)s: %(message)s") % {
+            "path": path,
+            "message": error.message,
+        }
+
+    def _raise_extensions_validation_error(self, path, message):
+        raise ValidationError(
+            _("Extensions data at %(path)s: %(message)s")
+            % {"path": path, "message": message}
+        )
+
+    def _encode_ns_comment(self, value):
+        if not isinstance(value, str):
+            raise ValidationError(_("nsComment extension requires a string value."))
+        if not value:
+            raise ValidationError(_("nsComment extension requires a value."))
+        value_bytes = value.encode("utf-8")
+        if len(value_bytes) > 255:
+            raise ValidationError(
+                _("nsComment value exceeds maximum length of 255 bytes")
+            )
+        return _encode_der_value(0x16, value_bytes)
+
+    def _parse_custom_extension(self, extension, seen_oids):
+        oid = extension.get("oid")
+        try:
+            normalized_oid = x509.ObjectIdentifier(oid).dotted_string
+        except (TypeError, ValueError):
+            raise ValidationError(_("Invalid OID format: %s") % oid) from None
+        if normalized_oid in self._get_reserved_extension_oids():
+            raise ValidationError(
+                _("Reserved extension OID is not allowed: %s") % normalized_oid
+            )
+        if normalized_oid in seen_oids:
+            raise ValidationError(
+                _("Duplicate extension OID is not allowed: %s") % normalized_oid
+            )
+        seen_oids.add(normalized_oid)
+        return normalized_oid, self._parse_custom_extension_value(
+            extension.get("value")
+        )
 
     def _parse_custom_extension_value(self, value):
         """
@@ -713,7 +837,7 @@ class BaseX509(models.Model):
         Adds x509 extensions to the CertificateBuilder.
         """
         # prepare extensions for CA
-        is_ca = not hasattr(self, "ca")
+        is_ca = not hasattr(self, "ca_id")
         bc = x509.BasicConstraints(
             ca=is_ca,
             path_length=app_settings.CA_BASIC_CONSTRAINTS_PATHLEN if is_ca else None,
@@ -751,7 +875,7 @@ class BaseX509(models.Model):
         builder = builder.add_extension(
             x509.SubjectKeyIdentifier.from_public_key(public_key), critical=False
         )
-        if hasattr(self, "ca"):
+        if hasattr(self, "ca_id"):
             issuer_cert = self.ca.x509
             try:
                 issuer_ski = issuer_cert.extensions.get_extension_for_oid(
@@ -769,35 +893,17 @@ class BaseX509(models.Model):
 
         builder = builder.add_extension(aki, critical=False)
         if self.extensions:
-            reserved_oids = self._get_reserved_extension_oids()
             seen_custom_oids = set()
             for ext_data in self.extensions:
                 if "oid" in ext_data:
-                    oid = ext_data.get("oid")
-                    try:
-                        normalized_oid = x509.ObjectIdentifier(oid).dotted_string
-                    except (TypeError, ValueError):
-                        raise ValidationError(
-                            _("Invalid OID format: %s") % oid
-                        ) from None
-                    if normalized_oid in reserved_oids:
-                        raise ValidationError(
-                            _("Reserved extension OID is not allowed: %s")
-                            % normalized_oid
-                        )
-                    if normalized_oid in seen_custom_oids:
-                        raise ValidationError(
-                            _("Duplicate extension OID is not allowed: %s")
-                            % normalized_oid
-                        )
-                    seen_custom_oids.add(normalized_oid)
-                    crit = ext_data.get("critical", False)
-                    raw_val = self._parse_custom_extension_value(ext_data.get("value"))
+                    normalized_oid, raw_val = self._parse_custom_extension(
+                        ext_data, seen_custom_oids
+                    )
                     builder = builder.add_extension(
                         x509.UnrecognizedExtension(
                             x509.ObjectIdentifier(normalized_oid), raw_val
                         ),
-                        critical=crit,
+                        critical=ext_data.get("critical", False),
                     )
                     continue
                 name = ext_data.get("name")
@@ -805,35 +911,21 @@ class BaseX509(models.Model):
                 crit = ext_data.get("critical", False)
 
                 if name == "extendedKeyUsage":
-                    eku_map = {
-                        "clientauth": ExtendedKeyUsageOID.CLIENT_AUTH,
-                        "serverauth": ExtendedKeyUsageOID.SERVER_AUTH,
-                        "codesigning": ExtendedKeyUsageOID.CODE_SIGNING,
-                        "emailprotection": ExtendedKeyUsageOID.EMAIL_PROTECTION,
-                    }
                     oids = []
-                    for v in val.split(","):
-                        v_clean = v.strip().lower()
-                        if v_clean not in eku_map:
+                    for item in get_extension_values(val):
+                        value = item.lower()
+                        if value not in EXTENDED_KEY_USAGE_OIDS:
                             raise ValidationError(
-                                _("Unsupported extendedKeyUsage value: %s") % v_clean
+                                _("Unsupported extendedKeyUsage value: %s") % value
                             )
-                        oids.append(eku_map[v_clean])
+                        oids.append(EXTENDED_KEY_USAGE_OIDS[value])
                     if oids:
                         builder = builder.add_extension(
                             x509.ExtendedKeyUsage(oids), critical=crit
                         )
 
                 elif name == "nsComment":
-                    if not val:
-                        raise ValidationError(
-                            _("nsComment extension requires a value.")
-                        )
-                    if len(val) > 255:
-                        raise ValidationError(
-                            _("nsComment value exceeds maximum length of 255 bytes")
-                        )
-                    raw_val = b"\x16" + bytes([len(val)]) + val.encode("utf-8")
+                    raw_val = self._encode_ns_comment(val)
                     builder = builder.add_extension(
                         x509.UnrecognizedExtension(
                             x509.ObjectIdentifier("2.16.840.1.113730.1.13"), raw_val
@@ -842,23 +934,14 @@ class BaseX509(models.Model):
                     )
 
                 elif name == "nsCertType":
-                    ns_cert_type_map = {
-                        "client": 0x80,
-                        "server": 0x40,
-                        "email": 0x20,
-                        "objsign": 0x10,
-                        "sslca": 0x04,
-                        "emailca": 0x02,
-                        "objca": 0x01,
-                    }
                     bits = 0
-                    for v in val.split(","):
-                        v_clean = v.strip().lower()
-                        if v_clean not in ns_cert_type_map:
+                    for item in get_extension_values(val):
+                        value = item.lower()
+                        if value not in NS_CERT_TYPE_BITS:
                             raise ValidationError(
-                                _("Unsupported nsCertType value: %s") % v_clean
+                                _("Unsupported nsCertType value: %s") % value
                             )
-                        bits |= ns_cert_type_map[v_clean]
+                        bits |= NS_CERT_TYPE_BITS[value]
                     if not bits:
                         raise ValidationError(
                             _("nsCertType extension requires at least one valid type.")
@@ -876,7 +959,7 @@ class BaseX509(models.Model):
         return builder
 
     def _get_reserved_extension_oids(self):
-        return _RESERVED_EXTENSION_OIDS
+        return RESERVED_EXTENSION_OIDS
 
     def renew(self):
         """Renew using the existing dates to honor the user's chosen validity period.

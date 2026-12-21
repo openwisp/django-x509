@@ -401,6 +401,24 @@ tsND+97h9r73S+UTOhepQTDB
         self.assertEqual(length, len(long_val))
         self.assertEqual(payload, long_val.encode("utf-8"))
 
+    def test_custom_extension_accepts_multiline_and_normalized_tokens(self):
+        oid = "1.3.6.1.4.1.55555.1.99"
+        scenarios = [
+            ("ASN1:UTF8:string:line1\nline2", b"line1\nline2"),
+            ("ASN1:utf8:STRING:hello", b"hello"),
+            ("ASN1: UTF8 : String :padded", b"padded"),
+            ("ASN1:utf8:STRING: padded ", b" padded "),
+        ]
+        for value, expected in scenarios:
+            with self.subTest(value=value):
+                cert = self._create_cert(extensions=[{"oid": oid, "value": value}])
+                ext = cert.x509.extensions.get_extension_for_oid(
+                    x509.ObjectIdentifier(oid)
+                )
+                tag, _length, payload = self._decode_der_primitive(ext.value.value)
+                self.assertEqual(tag, 0x0C)
+                self.assertEqual(payload, expected)
+
     def test_oid_parser_validation_errors(self):
         """Test that invalid custom OID formats raise correct ValidationErrors"""
         invalid_scenarios = [

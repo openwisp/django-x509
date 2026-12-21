@@ -24,6 +24,7 @@ setup(
             "https://github.com/openwisp/openwisp-utils/archive/refs/heads/1.4.tar.gz"
         ),
         "pyopenssl>=25.3.0,<27.0.0",
+        "jsonschema>=4.0.0,<5.0.0",
     ],
     classifiers=[
         "Development Status :: 5 - Production/Stable",
