@@ -74,9 +74,11 @@ def canonicalize_extension_values(name, value, value_type=None):
         aliases = _NS_CERT_TYPE_ALIASES
     else:
         return value
-    canonical = [
-        aliases.get(item.lower(), item) for item in get_extension_values(value)
-    ]
+    canonical = list(
+        dict.fromkeys(
+            aliases.get(item.lower(), item) for item in get_extension_values(value)
+        )
+    )
     if value_type == "string" and isinstance(value, str):
         return ", ".join(canonical)
     return canonical

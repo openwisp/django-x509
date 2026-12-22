@@ -53,6 +53,19 @@ class ExtensionsSchemaTests(TestX509Mixin, TestCase):
         ns_cert_type = ca.x509.extensions.get_extension_for_oid(self.ns_cert_type_oid)
         self.assertEqual(ns_cert_type.value.value, b"\x03\x02\x07\x06")
 
+    def test_repeated_legacy_values_remain_valid_after_save(self):
+        ca = Ca(
+            name="Repeated legacy values CA",
+            key_length="2048",
+            digest="sha256",
+            extensions=[{"name": "nsCertType", "value": "client, CLIENT"}],
+        )
+        ca.save()
+        ns_cert_type = ca.x509.extensions.get_extension_for_oid(self.ns_cert_type_oid)
+        self.assertEqual(ns_cert_type.value.value, b"\x03\x02\x07\x80")
+        ca.full_clean()
+        self.assertEqual(ca.extensions[0]["value"], ["client"])
+
     def test_arrays_are_accepted_and_preserved(self):
         cert = self._create_cert(
             extensions=[
