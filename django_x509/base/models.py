@@ -919,10 +919,14 @@ class BaseX509(models.Model):
                                 _("Unsupported extendedKeyUsage value: %s") % value
                             )
                         oids.append(EXTENDED_KEY_USAGE_OIDS[value])
-                    if oids:
-                        builder = builder.add_extension(
-                            x509.ExtendedKeyUsage(oids), critical=crit
+                    if not oids:
+                        raise ValidationError(
+                            _("extendedKeyUsage extension require at least one value.")
                         )
+                        
+                    builder = builder.add_extension(
+                        x509.ExtendedKeyUsage(oids), critical=crit
+                    )
 
                 elif name == "nsComment":
                     raw_val = self._encode_ns_comment(val)
