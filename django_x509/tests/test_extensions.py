@@ -1,13 +1,13 @@
 import json
 from copy import deepcopy
 
+import jsonschema
 from cryptography import x509
 from django.contrib import admin
 from django.contrib.admin.sites import AdminSite
 from django.core.exceptions import ImproperlyConfigured, ValidationError
 from django.http import HttpRequest
 from django.test import TestCase
-import jsonschema
 
 from ..base.extensions import get_editor_config
 from ..base.schemas import (
@@ -224,7 +224,30 @@ class ExtensionsSchemaTests(TestX509Mixin, TestCase):
         ca.full_clean(exclude={"extensions"})
         with self.assertRaises(ValidationError):
             ca.full_clean()
-            
+
+    def test_string_valued_builtin_schema_preserves_string_value(self):
+        schema = deepcopy(DJANGO_X509_CA_EXTENSIONS_SCHEMA)
+        for branch in schema["items"]["oneOf"]:
+            name_schema = branch["properties"].get("name", {})
+            if name_schema.get("const") == "extendedKeyUsage":
+                branch["properties"]["value"] = {
+                    "type": "string",
+                    "enum": ["clientAuth"],
+                }
+        with self.settings(DJANGO_X509_CA_EXTENSIONS_SCHEMA=schema):
+            for value in ("clientAuth", "clientauth"):
+                with self.subTest(value=value):
+                    ca = self._create_ca(
+                        extensions=[
+                            {"name": "extendedKeyUsage", "value": value},
+                        ]
+                    )
+                    self.assertEqual(ca.extensions[0]["value"], "clientAuth")
+                    eku = ca.x509.extensions.get_extension_for_class(
+                        x509.ExtendedKeyUsage
+                    )
+                    self.assertIn(x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH, eku.value)
+
     def test_invalid_schema_override_raises_improperly_configured(self):
         with self.settings(DJANGO_X509_CA_EXTENSIONS_SCHEMA={"type": "invalid"}):
             with self.assertRaises(ImproperlyConfigured):
@@ -331,18 +354,27 @@ class ExtensionsSchemaTests(TestX509Mixin, TestCase):
         for case, schema in schemas.items():
             with self.subTest(case=case):
                 self.assertIsNone(get_editor_config(schema))
-                
+
     def test_empty_eku_is_rejected_on_save(self):
         cases = [
-            Ca(name="test-ca-empty-list", extensions=[{"name":"extendedKeyUsage", "value": []}]),
-            Ca(name="test-ca-empty-string", extensions=[{"name":"extendedKeyUsage", "value": ""}]),
-            Ca(name="test-ca-blank-string", extensions=[{"name":"extendedKeyUsage", "value": " "}]),
+            Ca(
+                name="test-ca-empty-list",
+                extensions=[{"name": "extendedKeyUsage", "value": []}],
+            ),
+            Ca(
+                name="test-ca-empty-string",
+                extensions=[{"name": "extendedKeyUsage", "value": ""}],
+            ),
+            Ca(
+                name="test-ca-blank-string",
+                extensions=[{"name": "extendedKeyUsage", "value": " "}],
+            ),
         ]
-        
+
         for ca in cases:
             with self.assertRaises(ValidationError):
                 ca.save()
-    
+
 
 class ExtensionsWidgetTests(TestCase):
     def test_widget_uses_ca_schema_and_cert_schema(self):

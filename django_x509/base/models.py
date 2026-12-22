@@ -28,6 +28,7 @@ from .extensions import (
     RESERVED_EXTENSION_OIDS,
     SUPPORTED_BUILTIN_NAMES,
     canonicalize_extension_values,
+    get_builtin_value_type,
     get_extension_values,
 )
 from .schemas import get_ca_extensions_schema, get_cert_extensions_schema
@@ -592,6 +593,7 @@ class BaseX509(models.Model):
         if not isinstance(self.extensions, list):
             return
         normalized = []
+        schema = None
         for ext in self.extensions:
             if not isinstance(ext, dict):
                 normalized.append(ext)
@@ -604,7 +606,12 @@ class BaseX509(models.Model):
                 and name in SUPPORTED_BUILTIN_NAMES
                 and isinstance(value, (str, list, tuple))
             ):
-                new_ext["value"] = canonicalize_extension_values(name, value)
+                if schema is None:
+                    schema = self._get_extensions_schema()
+                value_type = get_builtin_value_type(schema, name)
+                new_ext["value"] = canonicalize_extension_values(
+                    name, value, value_type=value_type
+                )
             normalized.append(new_ext)
         self.extensions = normalized
 
@@ -923,7 +930,7 @@ class BaseX509(models.Model):
                         raise ValidationError(
                             _("extendedKeyUsage extension require at least one value.")
                         )
-                        
+
                     builder = builder.add_extension(
                         x509.ExtendedKeyUsage(oids), critical=crit
                     )

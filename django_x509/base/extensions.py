@@ -66,7 +66,7 @@ def get_extension_values(value):
     return [str(item).strip() for item in values if str(item).strip()]
 
 
-def canonicalize_extension_values(name, value):
+def canonicalize_extension_values(name, value, value_type=None):
     """Normalize legacy case-insensitive values to their canonical form."""
     if name == "extendedKeyUsage":
         aliases = _EXTENDED_KEY_USAGE_ALIASES
@@ -74,7 +74,34 @@ def canonicalize_extension_values(name, value):
         aliases = _NS_CERT_TYPE_ALIASES
     else:
         return value
-    return [aliases.get(item.lower(), item) for item in get_extension_values(value)]
+    canonical = [
+        aliases.get(item.lower(), item) for item in get_extension_values(value)
+    ]
+    if value_type == "string" and isinstance(value, str):
+        return ", ".join(canonical)
+    return canonical
+
+
+def get_builtin_value_type(schema, name):
+    """Return the value type required for a builtin by the configured schema."""
+    items = schema.get("items") if isinstance(schema, dict) else None
+    branches = items.get("oneOf") if isinstance(items, dict) else None
+    if not isinstance(branches, list):
+        return None
+    for branch in branches:
+        properties = branch.get("properties") if isinstance(branch, dict) else None
+        if not isinstance(properties, dict):
+            continue
+        name_schema = properties.get("name")
+        value_schema = properties.get("value")
+        if not isinstance(name_schema, dict) or not isinstance(value_schema, dict):
+            continue
+        if name_schema.get("const") != name:
+            continue
+        value_type = value_schema.get("type")
+        if value_type in ("string", "array"):
+            return value_type
+    return None
 
 
 def get_editor_config(schema):
