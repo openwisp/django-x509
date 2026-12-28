@@ -1,7 +1,6 @@
 import json
 from copy import deepcopy
 
-import jsonschema
 from cryptography import x509
 from django.contrib import admin
 from django.contrib.admin.sites import AdminSite

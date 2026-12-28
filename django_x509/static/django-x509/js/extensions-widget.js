@@ -411,8 +411,17 @@
 
   function buildCheckboxGroup(values, selected, onChange) {
     var group = createElement("div", "x509-ext-checkgrid");
+    var knownValues = values.map(function (value) {
+      return String(value).toLowerCase();
+    });
     var selectedValues = selected.map(function (value) {
       return String(value).toLowerCase();
+    });
+    var unsupported = [];
+    selected.forEach(function (value) {
+      if (knownValues.indexOf(String(value).toLowerCase()) === -1) {
+        unsupported.push(value);
+      }
     });
     values.forEach(function (value) {
       var label = createElement("label", "x509-ext-check");
@@ -429,7 +438,7 @@
             }
           },
         );
-        onChange(checked);
+        onChange(checked.concat(unsupported));
       });
       label.appendChild(checkbox);
       label.appendChild(createElement("span", "", value));
