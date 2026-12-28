@@ -69,3 +69,6 @@ Pipfile
 
 # IDE specific files
 .idea
+
+# Node.js dependencies
+node_modules/

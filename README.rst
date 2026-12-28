@@ -165,6 +165,7 @@ Install test requirements:
 .. code-block:: shell
 
     pip install -r requirements-test.txt
+    npm ci
 
 Create database:
 
@@ -182,8 +183,8 @@ Launch development server:
 
 You can access the admin interface at http://127.0.0.1:8000/admin/.
 
-Run the full test suite, including the swapped sample app, from the
-repository root with:
+Run the full test suite, including the swapped sample app and JavaScript
+browser tests, from the repository root with:
 
 .. code-block:: shell
 

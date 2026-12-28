@@ -1,0 +1,11 @@
+{
+  "name": "django-x509",
+  "private": true,
+  "description": "Browser tests for django-x509 admin extensions widget",
+  "scripts": {
+    "test": "node --test tests/js/*.test.js"
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}
