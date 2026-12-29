@@ -50,6 +50,7 @@ class CiEntrypointTests(unittest.TestCase):
                 "coverage combine",
                 "coverage xml",
                 f"{sys.executable} -m unittest discover -s tests -p test_ci_*.py",
+                "npm test",
             ],
         )
         self.assertEqual(run.call_args_list[1].kwargs["env"]["SAMPLE_APP"], "")
@@ -76,6 +77,17 @@ class CiEntrypointTests(unittest.TestCase):
                 with self.assertRaises(SystemExit) as result:
                     runpy.run_path(str(ROOT / "runtests"), run_name="__main__")
         self.assertEqual(result.exception.code, 1)
+
+    def test_js_test_failure_is_reported(self):
+        with patch.object(sys, "argv", ["runtests"]):
+            with patch("subprocess.run") as run:
+                run.side_effect = [
+                    subprocess.CompletedProcess([], 0),
+                ] * 6 + [subprocess.CompletedProcess([], 1)]
+                with self.assertRaises(SystemExit) as result:
+                    runpy.run_path(str(ROOT / "runtests"), run_name="__main__")
+        self.assertEqual(result.exception.code, 1)
+        self.assertEqual(run.call_args.args[0], ["npm", "test"])
 
     def test_full_run_stops_after_a_coverage_failure(self):
         with tempfile.TemporaryDirectory() as directory:

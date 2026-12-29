@@ -92,22 +92,7 @@ ca_readonly = [
     "modified",
 ]
 
-cert_readonly = [
-    "revoked",
-    "revoked_at",
-    "created",
-    "modified",
-    "created",
-    "modified",
-    "created",
-    "modified",
-    "created",
-    "modified",
-    "created",
-    "modified",
-    "created",
-    "modified",
-]
+cert_readonly = ["revoked", "revoked_at", "created", "modified"]
 
 
 class ModelAdminTests(AdminActionPermTestMixin, TestCase):
@@ -176,7 +161,7 @@ class ModelAdminTests(AdminActionPermTestMixin, TestCase):
 
     def test_readonly_fields_Cert(self):
         ma = self.cert_admin(Cert, self.site)
-        self.assertEqual(ma.get_readonly_fields(request), cert_readonly)
+        self.assertEqual(ma.get_readonly_fields(request), tuple(cert_readonly))
         ca_readonly.append("ca")
         self.assertEqual(
             ma.get_readonly_fields(request, self.cert),

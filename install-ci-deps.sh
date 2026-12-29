@@ -3,6 +3,7 @@
 set -e
 if [ "${CI_SYSTEM_DEPS_READY:-0}" != 1 ]; then
     sudo npm install -g prettier
+    npm ci --no-audit --no-fund
 fi
 if [ "${CI_SYSTEM_DEPS_ONLY:-0}" = 1 ]; then
     exit 0

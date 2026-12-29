@@ -4,7 +4,11 @@ Changelog
 Version 1.5.0 [unreleased]
 --------------------------
 
-Work in progress.
+Features
+~~~~~~~~
+
+- Added a schema-driven editor for CA and certificate extensions `#98
+  <https://github.com/openwisp/django-x509/issues/98>`_
 
 Version 1.4.2 [2026-11-11]
 --------------------------

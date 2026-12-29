@@ -14,7 +14,7 @@ class CiInstallerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             log = path / "calls"
-            for name in ("sudo", "python"):
+            for name in ("sudo", "python", "npm"):
                 fake = path / name
                 fake.write_text(
                     f'#!/bin/sh\nprintf "%s\\n" "{name} $*" >> "$CALLS"\n'
@@ -42,7 +42,13 @@ class CiInstallerTests(unittest.TestCase):
     def test_system_phase_excludes_python_installation(self):
         result, calls = self.run_installer(CI_SYSTEM_DEPS_ONLY="1")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(calls, ["sudo npm install -g prettier"])
+        self.assertEqual(
+            calls,
+            [
+                "sudo npm install -g prettier",
+                "npm ci --no-audit --no-fund",
+            ],
+        )
 
     def test_reviewer_phase_uses_selected_django(self):
         result, calls = self.run_installer(CI_SYSTEM_DEPS_READY="1")
@@ -53,6 +59,7 @@ class CiInstallerTests(unittest.TestCase):
     def test_failures_stop_later_commands(self):
         for command in (
             "sudo npm install -g prettier",
+            "npm ci --no-audit --no-fund",
             "python -m pip install -U -r requirements-test.txt",
         ):
             with self.subTest(command=command):

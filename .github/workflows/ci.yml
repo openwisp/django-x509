@@ -73,16 +73,19 @@ jobs:
         id: platform
         run: echo "image_os=$ImageOS" >> "$GITHUB_OUTPUT"
 
-      - name: Cache pip downloads
+      - name: Cache downloads
         id: cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.cache/pip
+          path: |
+            ~/.cache/pip
+            ~/.npm
           key: >-
             ${{ format('{0}-{1}-{2}-pip-{3}-{4}-{5}', runner.os, runner.arch,
                 steps.platform.outputs.image_os, steps.python.outputs.python-version,
                 matrix.django-version, hashFiles('setup.py', 'requirements-test.txt',
-                'requirements.txt', 'install-ci-deps.sh')) }}
+                'requirements.txt', 'install-ci-deps.sh', 'package.json',
+                'package-lock.json')) }}
 
       - name: Install Dependencies
         id: deps

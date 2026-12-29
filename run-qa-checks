@@ -2,6 +2,16 @@
 
 set -e
 
+# openwisp-qa-check scans the working tree without ignoring node_modules, so
+# move local dependencies under the already-excluded build directory while
+# checks run.
+if [ -d node_modules ]; then
+    mkdir -p build
+    qa_node_modules_dir="$(mktemp -d build/node_modules-qa.XXXXXX)"
+    mv node_modules "$qa_node_modules_dir/node_modules"
+    trap 'mv "$qa_node_modules_dir/node_modules" node_modules && rmdir "$qa_node_modules_dir"' EXIT
+fi
+
 openwisp-qa-check --migrations-to-ignore 4 \
                   --migration-path ./django_x509/migrations/ \
                   --migration-module django_x509 \

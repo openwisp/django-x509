@@ -32,9 +32,14 @@ def main():
         pattern = "test_ci_*.py"
         if len(sys.argv) == 2:
             pattern = os.path.basename(sys.argv[1])
-        return subprocess.run(
+        result = subprocess.run(
             [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", pattern]
-        ).returncode
+        )
+        if result.returncode:
+            return result.returncode
+        if len(sys.argv) == 1:
+            return subprocess.run(["npm", "test"]).returncode
+        return 0
 
     pattern = compile_test_label_pattern(
         module_roots=("django_x509.tests",),
