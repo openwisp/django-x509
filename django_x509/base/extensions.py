@@ -87,8 +87,12 @@ def canonicalize_extension_values(name, value, value_type=None):
 def get_builtin_value_type(schema, name):
     """Return the value type required for a builtin by the configured schema."""
     items = schema.get("items") if isinstance(schema, dict) else None
-    branches = items.get("oneOf") if isinstance(items, dict) else None
-    if not isinstance(branches, list):
+    if not isinstance(items, dict):
+        return None
+    branches = items.get("oneOf")
+    if branches is None:
+        branches = [items]
+    elif not isinstance(branches, list):
         return None
     for branch in branches:
         properties = branch.get("properties") if isinstance(branch, dict) else None

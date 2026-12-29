@@ -147,6 +147,21 @@ class ExtensionsSchemaTests(TestX509Mixin, TestCase):
         extension = ca.x509.extensions.get_extension_for_oid(self.ns_comment_oid)
         self.assertEqual(extension.value.value[:3], b"\x16\x81\x80")
 
+    def test_nscomment_rejects_invalid_unicode(self):
+        ca = Ca(
+            name="Invalid unicode nsComment CA",
+            key_length="2048",
+            digest="sha256",
+            extensions=[{"name": "nsComment", "value": "\ud800"}],
+        )
+        with self.assertRaises(ValidationError) as context:
+            ca.full_clean()
+        self.assertIn("extensions", context.exception.message_dict)
+        self.assertIn(
+            "nsComment value must be valid UTF-8 text.",
+            str(context.exception.message_dict["extensions"]),
+        )
+
     def test_custom_oid_is_preserved_with_permissive_schema(self):
         schema = {"type": "array", "items": {"type": "object"}}
         with self.settings(DJANGO_X509_CERT_EXTENSIONS_SCHEMA=schema):
@@ -246,6 +261,30 @@ class ExtensionsSchemaTests(TestX509Mixin, TestCase):
                     "type": "string",
                     "enum": ["clientAuth"],
                 }
+        with self.settings(DJANGO_X509_CA_EXTENSIONS_SCHEMA=schema):
+            for value in ("clientAuth", "clientauth"):
+                with self.subTest(value=value):
+                    ca = self._create_ca(
+                        extensions=[
+                            {"name": "extendedKeyUsage", "value": value},
+                        ]
+                    )
+                    self.assertEqual(ca.extensions[0]["value"], "clientAuth")
+                    eku = ca.x509.extensions.get_extension_for_class(
+                        x509.ExtendedKeyUsage
+                    )
+                    self.assertIn(x509.oid.ExtendedKeyUsageOID.CLIENT_AUTH, eku.value)
+
+    def test_direct_item_string_schema_preserves_string_value(self):
+        schema = {
+            "type": "array",
+            "items": {
+                "properties": {
+                    "name": {"const": "extendedKeyUsage"},
+                    "value": {"type": "string"},
+                }
+            },
+        }
         with self.settings(DJANGO_X509_CA_EXTENSIONS_SCHEMA=schema):
             for value in ("clientAuth", "clientauth"):
                 with self.subTest(value=value):

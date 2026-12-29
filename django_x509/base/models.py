@@ -731,7 +731,12 @@ class BaseX509(models.Model):
             raise ValidationError(_("nsComment extension requires a string value."))
         if not value:
             raise ValidationError(_("nsComment extension requires a value."))
-        value_bytes = value.encode("utf-8")
+        try:
+            value_bytes = value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise ValidationError(
+                _("nsComment value must be valid UTF-8 text.")
+            ) from None
         if len(value_bytes) > 255:
             raise ValidationError(
                 _("nsComment value exceeds maximum length of 255 bytes")
