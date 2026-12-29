@@ -928,7 +928,7 @@ class BaseX509(models.Model):
                         oids.append(EXTENDED_KEY_USAGE_OIDS[value])
                     if not oids:
                         raise ValidationError(
-                            _("extendedKeyUsage extension require at least one value.")
+                            _("extendedKeyUsage extension requires at least one value.")
                         )
 
                     builder = builder.add_extension(
