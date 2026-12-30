@@ -408,7 +408,7 @@ tsND+97h9r73S+UTOhepQTDB
                         ca = Ca(validity_end=validity_end)
                         self.assertIs(ca.is_expired, expected)
 
-    @override_settings(TIME_ZONE="Asia/Tokyo")
+    @override_settings(USE_TZ=True, TIME_ZONE="Asia/Tokyo")
     def test_is_expired_naive_date(self):
         # assigned in code and not reloaded from the database yet
         now = datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
