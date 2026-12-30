@@ -414,6 +414,16 @@ tsND+97h9r73S+UTOhepQTDB
                 ca = Ca(validity_end=datetime(year, 1, 1))
                 self.assertIs(ca.is_expired, expected)
 
+    @override_settings(USE_TZ=False, TIME_ZONE="Asia/Tokyo")
+    def test_is_expired_aware_date(self):
+        # assigned by an import and not reloaded from the database yet
+        now = datetime.now(dt_timezone.utc)
+        hour = timedelta(hours=1)
+        for validity_end, expected in ((now - hour, True), (now + hour, False)):
+            with self.subTest(expected=expected):
+                ca = Ca(validity_end=validity_end)
+                self.assertIs(ca.is_expired, expected)
+
     def test_get_revoked_certs(self):
         ca = self._create_ca()
         c1 = self._create_cert(ca=ca)

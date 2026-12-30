@@ -482,6 +482,16 @@ is durably committed should defer their own logic with
 `transaction.on_commit()
 <https://docs.djangoproject.com/en/stable/topics/db/transactions/#django.db.transaction.on_commit>`_.
 
+Expired status
+--------------
+
+``Ca`` and ``Cert`` instances have an ``is_expired`` property, which is
+``True`` when ``validity_end`` is in the past and ``False`` otherwise,
+including when ``validity_end`` is not set.
+
+The certificate list in the admin shows this value in the ``Expired``
+column, which can be sorted by the validity end date.
+
 Extending django-x509
 ---------------------
 

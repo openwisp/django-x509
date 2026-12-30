@@ -286,6 +286,8 @@ class BaseX509(models.Model):
             return False
         if settings.USE_TZ and timezone.is_naive(end):
             end = timezone.make_aware(end, timezone.get_default_timezone())
+        elif not settings.USE_TZ and timezone.is_aware(end):
+            end = timezone.make_naive(end, dt_timezone.utc)
         return end < _get_current_time()
 
     @cached_property
