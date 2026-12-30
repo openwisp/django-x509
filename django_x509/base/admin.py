@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib import messages
-from django.contrib.admin import ModelAdmin, action, display
+from django.contrib.admin import ModelAdmin, SimpleListFilter, action, display
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -12,6 +12,8 @@ from django.utils.translation import ngettext
 
 from django_x509 import settings as app_settings
 
+from .models import _get_current_time
+
 
 class X509Form(forms.ModelForm):
     OPERATION_CHOICES = (
@@ -20,6 +22,21 @@ class X509Form(forms.ModelForm):
         ("import", _("Import Existing")),
     )
     operation_type = forms.ChoiceField(choices=OPERATION_CHOICES)
+
+
+class ExpiredFilter(SimpleListFilter):
+    title = _("expired")
+    parameter_name = "expired"
+
+    def lookups(self, request, model_admin):
+        return (("1", _("Yes")), ("0", _("No")))
+
+    def queryset(self, request, queryset):
+        lookup = {"validity_end__lt": _get_current_time()}
+        if self.value() == "1":
+            return queryset.filter(**lookup)
+        if self.value() == "0":
+            return queryset.exclude(**lookup)
 
 
 class BaseAdmin(ModelAdmin):
@@ -59,6 +76,10 @@ class BaseAdmin(ModelAdmin):
 
     class Media:
         css = {"all": ("django-x509/css/admin.css",)}
+
+    @display(boolean=True, description=_("expired"), ordering="validity_end")
+    def expired(self, obj):
+        return obj.is_expired
 
     def __init__(self, *args, **kwargs):
         self.readonly_fields += ("created", "modified")
@@ -107,7 +128,7 @@ class BaseAdmin(ModelAdmin):
 
 
 class AbstractCaAdmin(BaseAdmin):
-    list_filter = ["key_length", "digest", "created"]
+    list_filter = [ExpiredFilter, "key_length", "digest", "created"]
     fields = [
         "operation_type",
         "name",
@@ -196,7 +217,14 @@ class AbstractCaAdmin(BaseAdmin):
 
 
 class AbstractCertAdmin(BaseAdmin):
-    list_filter = ["ca", "revoked", "key_length", "digest", "created"]
+    list_filter = [
+        "ca",
+        "revoked",
+        ExpiredFilter,
+        "key_length",
+        "digest",
+        "created",
+    ]
     list_select_related = ["ca"]
     readonly_fields = ["revoked", "revoked_at"]
     fields = [
@@ -238,10 +266,6 @@ class AbstractCertAdmin(BaseAdmin):
         return format_html('<a href="{url}">{text}</a>', url=url, text=obj.ca.name)
 
     ca_url.short_description = "CA"
-
-    @display(boolean=True, description=_("expired"), ordering="validity_end")
-    def expired(self, obj):
-        return obj.is_expired
 
     @action(description=_("Revoke selected certificates"), permissions=["change"])
     def revoke_action(self, request, queryset):
@@ -307,6 +331,8 @@ class AbstractCertAdmin(BaseAdmin):
 CaAdmin = AbstractCaAdmin
 CertAdmin = AbstractCertAdmin
 
+AbstractCaAdmin.list_display = BaseAdmin.list_display[:]
+AbstractCaAdmin.list_display.insert(4, "expired")
 AbstractCertAdmin.list_display = BaseAdmin.list_display[:]
 AbstractCertAdmin.list_display.insert(1, "ca_url")
 AbstractCertAdmin.list_display.insert(5, "revoked")

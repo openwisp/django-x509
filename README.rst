@@ -489,8 +489,9 @@ Expired status
 ``True`` when ``validity_end`` is in the past and ``False`` otherwise,
 including when ``validity_end`` is not set.
 
-The certificate list in the admin shows this value in the ``Expired``
-column, which can be sorted by the validity end date.
+The CA and certificate lists in the admin show this value in the
+``Expired`` column, which can be sorted by the validity end date. Both
+lists can also be filtered by expired status.
 
 Extending django-x509
 ---------------------
