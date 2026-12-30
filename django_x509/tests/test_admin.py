@@ -7,6 +7,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.templatetags.static import static
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -188,6 +189,75 @@ class ModelAdminTests(AdminActionPermTestMixin, TestCase):
         self.assertEqual(
             ma.ca_url(self.cert), f'<a href="/admin/{self.app_label}/ca/1/change/"></a>'
         )
+
+    def test_expired_column(self):
+        user = User.objects.create_superuser("admin", "admin@test.com", "tester")
+        self.client.force_login(user)
+        cases = ((-1, "yes", "True"), (1, "no", "False"))
+        for model in (Ca, Cert):
+            model_name = model._meta.model_name
+            url = reverse(f"admin:{self.app_label}_{model_name}_changelist")
+            for days, icon, alt in cases:
+                with self.subTest(model=model_name, days=days):
+                    model.objects.update(
+                        validity_end=timezone.now() + timedelta(days=days)
+                    )
+                    response = self.client.get(url)
+                    self.assertContains(
+                        response,
+                        '<td class="field-expired">'
+                        f'<img src="{static(f"admin/img/icon-{icon}.svg")}" '
+                        f'alt="{alt}"></td>',
+                        count=1,
+                        html=True,
+                    )
+
+    def test_expired_sorting(self):
+        user = User.objects.create_superuser("admin", "admin@test.com", "tester")
+        self.client.force_login(user)
+        now = timezone.now()
+        Ca.objects.create(name="other_ca")
+        Cert.objects.create(name="other_cert", ca=self.ca)
+        for model in (Ca, Cert):
+            model_name = model._meta.model_name
+            url = reverse(f"admin:{self.app_label}_{model_name}_changelist")
+            first, second = model.objects.order_by("pk")
+            model.objects.filter(pk=first.pk).update(
+                validity_end=now - timedelta(days=1)
+            )
+            model.objects.filter(pk=second.pk).update(
+                validity_end=now + timedelta(days=1)
+            )
+            columns = self.client.get(url).context["cl"].list_display
+            column = columns.index("expired")
+            for order, expected in (
+                (f"{column}", [first, second]),
+                (f"-{column}", [second, first]),
+            ):
+                with self.subTest(model=model_name, order=order):
+                    response = self.client.get(url, {"o": order})
+                    self.assertEqual(list(response.context["cl"].result_list), expected)
+
+    def test_expired_filter(self):
+        user = User.objects.create_superuser("admin", "admin@test.com", "tester")
+        self.client.force_login(user)
+        cases = (
+            (timedelta(days=-1), "1"),
+            (timedelta(days=1), "0"),
+            (None, "0"),
+        )
+        for model in (Ca, Cert):
+            model_name = model._meta.model_name
+            url = reverse(f"admin:{self.app_label}_{model_name}_changelist")
+            for delta, match in cases:
+                end = None if delta is None else timezone.now() + delta
+                model.objects.update(validity_end=end)
+                for value in ("1", "0"):
+                    with self.subTest(model=model_name, delta=delta, value=value):
+                        response = self.client.get(url, {"expired": value})
+                        self.assertEqual(
+                            response.context["cl"].result_count, int(value == match)
+                        )
 
     def test_revoke_action(self):
         ma = self.cert_admin(Cert, self.site)
