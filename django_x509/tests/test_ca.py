@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -407,17 +408,20 @@ tsND+97h9r73S+UTOhepQTDB
                         ca = Ca(validity_end=validity_end)
                         self.assertIs(ca.is_expired, expected)
 
+    @override_settings(TIME_ZONE="Asia/Tokyo")
     def test_is_expired_naive_date(self):
         # assigned in code and not reloaded from the database yet
-        for year, expected in ((2000, True), (2100, False)):
-            with self.subTest(year=year):
-                ca = Ca(validity_end=datetime(year, 1, 1))
+        now = datetime.now(ZoneInfo("Asia/Tokyo")).replace(tzinfo=None)
+        hour = timedelta(hours=1)
+        for validity_end, expected in ((now - hour, True), (now + hour, False)):
+            with self.subTest(expected=expected):
+                ca = Ca(validity_end=validity_end)
                 self.assertIs(ca.is_expired, expected)
 
     @override_settings(USE_TZ=False, TIME_ZONE="Asia/Tokyo")
     def test_is_expired_aware_date(self):
         # assigned by an import and not reloaded from the database yet
-        now = datetime.now(dt_timezone.utc)
+        now = datetime.now(ZoneInfo("Asia/Tokyo"))
         hour = timedelta(hours=1)
         for validity_end, expected in ((now - hour, True), (now + hour, False)):
             with self.subTest(expected=expected):
