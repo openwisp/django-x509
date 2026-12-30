@@ -189,6 +189,22 @@ class ModelAdminTests(AdminActionPermTestMixin, TestCase):
             ma.ca_url(self.cert), f'<a href="/admin/{self.app_label}/ca/1/change/"></a>'
         )
 
+    def test_expired_column(self):
+        user = User.objects.create_superuser("admin", "admin@test.com", "tester")
+        self.client.force_login(user)
+        url = reverse(f"admin:{self.app_label}_cert_changelist")
+        for days, icon, alt in ((-1, "yes", "True"), (1, "no", "False")):
+            with self.subTest(days=days):
+                Cert.objects.update(validity_end=timezone.now() + timedelta(days=days))
+                response = self.client.get(url)
+                self.assertContains(
+                    response,
+                    '<td class="field-expired">'
+                    f'<img src="/static/admin/img/icon-{icon}.svg" alt="{alt}"></td>',
+                    count=1,
+                    html=True,
+                )
+
     def test_revoke_action(self):
         ma = self.cert_admin(Cert, self.site)
         ma.revoke_action(request, [self.cert])

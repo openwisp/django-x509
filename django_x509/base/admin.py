@@ -1,6 +1,6 @@
 from django import forms
 from django.contrib import messages
-from django.contrib.admin import ModelAdmin, action
+from django.contrib.admin import ModelAdmin, action, display
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
@@ -239,6 +239,10 @@ class AbstractCertAdmin(BaseAdmin):
 
     ca_url.short_description = "CA"
 
+    @display(boolean=True, description=_("expired"), ordering="validity_end")
+    def expired(self, obj):
+        return obj.is_expired
+
     @action(description=_("Revoke selected certificates"), permissions=["change"])
     def revoke_action(self, request, queryset):
         rows = 0
@@ -306,5 +310,6 @@ CertAdmin = AbstractCertAdmin
 AbstractCertAdmin.list_display = BaseAdmin.list_display[:]
 AbstractCertAdmin.list_display.insert(1, "ca_url")
 AbstractCertAdmin.list_display.insert(5, "revoked")
+AbstractCertAdmin.list_display.insert(6, "expired")
 AbstractCertAdmin.readonly_edit = BaseAdmin.readonly_edit[:]
 AbstractCertAdmin.readonly_edit += ("ca",)

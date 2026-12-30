@@ -90,6 +90,15 @@ def default_cert_validity_end():
     return timezone.now() + delta
 
 
+def _get_current_time():
+    """
+    Returns the current UTC time, naive if ``USE_TZ`` is ``False``,
+    so that it can be compared with the validity dates.
+    """
+    now = datetime.now(dt_timezone.utc)
+    return now if settings.USE_TZ else now.replace(tzinfo=None)
+
+
 def default_key_length():
     """
     returns default value for key_length field
@@ -269,6 +278,15 @@ class BaseX509(models.Model):
         """
         self._generate_if_needed()
         super().save(*args, **kwargs)
+
+    @property
+    def is_expired(self):
+        end = self.validity_end
+        if not end:
+            return False
+        if settings.USE_TZ and timezone.is_naive(end):
+            end = timezone.make_aware(end, timezone.get_default_timezone())
+        return end < _get_current_time()
 
     @cached_property
     def x509(self):
@@ -965,9 +983,7 @@ class AbstractCa(BaseX509):
         Returns revoked certificates of this CA
         (does not include expired certificates)
         """
-        now = datetime.now(dt_timezone.utc)
-        if not settings.USE_TZ:
-            now = now.replace(tzinfo=None)
+        now = _get_current_time()
         return self.cert_set.filter(
             revoked=True, validity_start__lte=now, validity_end__gte=now
         )

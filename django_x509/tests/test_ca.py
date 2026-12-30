@@ -390,6 +390,30 @@ tsND+97h9r73S+UTOhepQTDB
             ca.save()
             self.assertEqual(mocked_generate.call_count, 1)
 
+    def test_is_expired(self):
+        now = datetime.now(dt_timezone.utc)
+        hour = timedelta(hours=1)
+        cases = ((now - hour, True), (now + hour, False), (None, False))
+        # zones behind and ahead of UTC, in which the dates are stored
+        for use_tz in (True, False):
+            for zone in ("America/New_York", "Asia/Tokyo"):
+                for validity_end, expected in cases:
+                    with (
+                        self.subTest(use_tz=use_tz, zone=zone, end=validity_end),
+                        override_settings(USE_TZ=use_tz, TIME_ZONE=zone),
+                    ):
+                        if validity_end and not use_tz:
+                            validity_end = validity_end.replace(tzinfo=None)
+                        ca = Ca(validity_end=validity_end)
+                        self.assertIs(ca.is_expired, expected)
+
+    def test_is_expired_naive_date(self):
+        # assigned in code and not reloaded from the database yet
+        for year, expected in ((2000, True), (2100, False)):
+            with self.subTest(year=year):
+                ca = Ca(validity_end=datetime(year, 1, 1))
+                self.assertIs(ca.is_expired, expected)
+
     def test_get_revoked_certs(self):
         ca = self._create_ca()
         c1 = self._create_cert(ca=ca)
