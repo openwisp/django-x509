@@ -7,6 +7,7 @@ from django.contrib import admin, messages
 from django.contrib.admin.sites import AdminSite
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.templatetags.static import static
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -200,7 +201,8 @@ class ModelAdminTests(AdminActionPermTestMixin, TestCase):
                 self.assertContains(
                     response,
                     '<td class="field-expired">'
-                    f'<img src="/static/admin/img/icon-{icon}.svg" alt="{alt}"></td>',
+                    f'<img src="{static(f"admin/img/icon-{icon}.svg")}" '
+                    f'alt="{alt}"></td>',
                     count=1,
                     html=True,
                 )
